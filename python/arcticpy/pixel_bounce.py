@@ -47,7 +47,7 @@ class PixelBounce:
     	values make the calculation more accurate. By default will aim for ~1% precision.
     """
 
-    def __init__(self, xi=0.0, phi=0.0, gamma=0.0, omega=1.0, mu=1.0, xi_units=1.0):
+    def __init__(self, xi=0.0, phi=0.0, gamma=0.0, omega=1.0, alpha=0.0, beta=0.0, xi_units=1.0):
         if gamma < 0:
             raise Exception("Damping factor gamma cannot be negative")
         if omega < 0:
@@ -56,7 +56,8 @@ class PixelBounce:
         self.phi = phi
         self.gamma = gamma
         self.omega = omega
-        self.mu = mu
+        self.alpha = alpha
+        self.beta = beta
         self.xi_units = xi_units
 
     @property
@@ -75,11 +76,14 @@ class PixelBounce:
         The impulse on the electronic bias caused by a change in the signal level
         on the readout node. impulse and phi could be any function of delta
         """
-        impulse = np.sign(delta) * ( np.abs(delta) / self.xi_units ) ** self.mu
-        phi = self.phi
+        #impulse = np.sign(delta) * np.log1p(self.alpha * np.abs(delta)) / self.alpha
+        impulse = np.sign(delta) * np.abs(delta/ self.xi_units)**self.alpha
+        #impulse = np.sign(delta)* (np.abs(delta))*(1+self.alpha* (1 - np.exp(-np.abs(delta)))) # This could be any function of delta
+        #impulse = np.sign(delta) * (1 - np.exp(-self.alpha*np.abs(delta)))
+        phi = self.phi * (1 + self.beta*(1-np.exp(-np.abs(delta/self.xi_units))))
         # Convert to initial offset and initial velocity form
-        J_A = impulse * np.cos(phi)
-        J_v = impulse * np.sin(phi) * self.omega * epsilon
+        J_A = impulse * np.cos(phi) * self.omega * epsilon
+        J_v = impulse * np.sin(phi)
         return J_A, J_v
 
     def perturb_bias(
@@ -154,13 +158,13 @@ class PixelBounce:
         #print("Oversampling factor",i_oversample)
 
         # Pre-calcualte useful quantities from eqn (43) of
-        # Cieslinski & Ratkiewicz (2005) https://arxiv.org/abs/physics/0507182        
+        # Cieslinski & Ratkiewicz (2005) https://arxiv.org/abs/physics/0507182
         coeffA = 2 * np.exp(-1 * self.gamma * epsilon) * np.cos(self.omega * epsilon)
         coeffB = np.exp(-2 * self.gamma * epsilon)
         cos_phi = np.cos(self.phi)
         omega_sin_phi = np.sin(self.phi) * self.omega * epsilon
-        xi_sin_minus_cos = self.xi / self.xi_units * ( omega_sin_phi - cos_phi )
-        xi_2sin_minus_cos = self.xi / self.xi_units * ( 2 * omega_sin_phi - cos_phi ) * (
+        xi_sin_minus_cos = self.xi  * ( omega_sin_phi - cos_phi )
+        xi_2sin_minus_cos = self.xi  * ( 2 * omega_sin_phi - cos_phi ) * (
     		1 + self.gamma * epsilon )           
         # Not sure why, but empirically the 1+gamma term improves convergence.
         # There must be second-order terms that I haven't worked out analytically.
@@ -190,14 +194,14 @@ class PixelBounce:
             )
             
             # What electronic impulse is being experienced?
-            if (self.mu != 1.0): # General, potentially nonlinear version
+            if (self.alpha != 0.0 or self.beta!=0.0): # General, potentially nonlinear version
             	J_A, J_v = self.impulse(delta, epsilon)
             	
             	# Impose this (linearly) on the difference equation,
             	# as one term that creates a bias offset (propto pixel_bounce_kA)
             	# and one that creates a rate of change of bias (propto pixel_bounce_kV)
             	bias_im1 += self.xi * ( J_v - J_A )
-            	bias_im2 += self.xi * ( 2 * J_v - J_A ) * ( 1 + self.gamma * epsilon )
+            	bias_im2 += self.xi * ( 2 * J_v - J_A ) * ( 1+self.gamma * epsilon )
             	# Not sure why, but empirically the 1+gamma term improves convergence.
             	# There must be second-order terms that I haven't worked out analytically.
             	# Empirically, they look something like

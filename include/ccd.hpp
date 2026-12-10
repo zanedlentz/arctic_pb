@@ -2,6 +2,7 @@
 #ifndef ARCTIC_CCD_HPP
 #define ARCTIC_CCD_HPP
 
+#include <limits>
 #include <valarray>
 
 class CCDPhase {
